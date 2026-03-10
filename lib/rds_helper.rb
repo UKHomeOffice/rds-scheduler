@@ -51,13 +51,21 @@ class RDSHelper
   end
 
   def start_db_cluster(db_cluster_identifier, db_status, db_schedule, schedule_type)
-    if db_status.eql? 'stopped'
-      @logger.info "Starting DB Cluster '#{db_cluster_identifier}' (#{schedule_type} schedule: '#{db_schedule}', dry_run: #{@dry_run})"
-      @rds_client.start_db_cluster(db_cluster_identifier: db_cluster_identifier) unless @dry_run
-    elsif db_status.eql? 'available'
-      @logger.info "DB Cluster '#{db_cluster_identifier}' is currently available (#{schedule_type} schedule: '#{db_schedule}')"
-    else
-      @logger.warn "DB Cluster '#{db_cluster_identifier}' is not in a stopped state, not taking action (status: #{db_status}, #{schedule_type} schedule: '#{db_schedule}')"
+    begin
+      case db_status
+      when 'stopped'
+        @logger.info "Starting DB Cluster '#{db_cluster_identifier}' (#{schedule_type} schedule: '#{db_schedule}', dry_run: #{@dry_run})"
+        @rds_client.start_db_cluster(db_cluster_identifier: db_cluster_identifier) unless @dry_run
+   
+      when 'starting', 'available', 'stopping'
+        @logger.info "DB Cluster '#{db_cluster_identifier}' is #{db_status} – skipping start."
+   
+      else
+        @logger.warn "DB Cluster '#{db_cluster_identifier}' is in unexpected state '#{db_status}', skipping."
+      end
+   
+    rescue Aws::RDS::Errors::InvalidDBClusterStateFault => e
+      @logger.warn "AWS refused start for '#{db_cluster_identifier}': #{e.class} – #{e.message}. Skipping."
     end
   end
 
